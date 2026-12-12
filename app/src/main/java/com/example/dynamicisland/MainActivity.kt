@@ -44,6 +44,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -75,6 +77,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 private val CardBg = Color(0xFF1C1C1E)
 private val GreenC = Color(0xFF30D158)
@@ -124,6 +127,8 @@ private fun SetupScreen() {
     val showCharging by IslandPrefs.showCharging.collectAsState()
     val haptics by IslandPrefs.haptics.collectAsState()
     val autoStart by IslandPrefs.autoStart.collectAsState()
+    val scale by IslandPrefs.sizeScale.collectAsState()
+    val yOff by IslandPrefs.yOffsetDp.collectAsState()
     val version = remember {
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
     }
@@ -206,6 +211,11 @@ private fun SetupScreen() {
         SettingRow("Şarj animasyonu", showCharging) { IslandPrefs.setCharging(it) }
         SettingRow("Titreşim geri bildirimi", haptics) { IslandPrefs.setHaptics(it) }
         SettingRow("Telefon açılınca otomatik başlat", autoStart) { IslandPrefs.setAutoStart(it) }
+
+        Text("GÖRÜNÜM", color = GrayC, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        SliderRow("Ada boyutu", "${(scale * 100).roundToInt()}%", scale, 0.8f..1.3f) { IslandPrefs.setScale(it) }
+        SliderRow("Dikey konum", "${yOff.roundToInt()} dp", yOff, -24f..80f) { IslandPrefs.setYOffset(it) }
+        TextButton(onClick = { IslandPrefs.resetLayout() }) { Text("Varsayılana döndür", color = GrayC) }
 
         Spacer(Modifier.height(4.dp))
         Button(
@@ -378,6 +388,38 @@ private fun SettingRow(title: String, checked: Boolean, onChange: (Boolean) -> U
                 checkedTrackColor = GreenC,
                 uncheckedTrackColor = Color(0xFF3A3A3C),
                 uncheckedBorderColor = Color.Transparent,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SliderRow(
+    title: String,
+    valueLabel: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CardBg)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), color = Color.White, fontSize = 14.sp)
+            Text(valueLabel, color = GrayC, fontSize = 13.sp)
+        }
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White,
+                inactiveTrackColor = Color(0x33FFFFFF),
             ),
         )
     }

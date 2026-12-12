@@ -151,6 +151,7 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
         windowManager = getSystemService(WindowManager::class.java)
         addIsland()
         IslandBus.serviceRunning.value = true
+        scope.launch { IslandPrefs.yOffsetDp.collect { applyOffset() } }
 
         ContextCompat.registerReceiver(
             this,
@@ -187,6 +188,25 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
 
     // ---------------------------------------------------------------- kaplama penceresi
 
+    private var basePlacement: Placement? = null
+
+    private fun offsetY(p: Placement): Int {
+        val density = resources.displayMetrics.density
+        return (p.yPx + IslandPrefs.yOffsetDp.value * density).toInt().coerceAtLeast(0)
+    }
+
+    /** Ayarlardaki dikey kaydırma değişince pencereyi hemen taşır. */
+    private fun applyOffset() {
+        val view = islandView ?: return
+        val base = basePlacement ?: return
+        val lp = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val newY = offsetY(base)
+        if (lp.y != newY) {
+            lp.y = newY
+            runCatching { windowManager?.updateViewLayout(view, lp) }
+        }
+    }
+
     private data class Placement(val xPx: Int, val yPx: Int)
 
     /** Kamera deliğinin ölçüsünü ve konumunu bulur; delik yoksa varsayılan bir ada boyutu kullanır. */
@@ -208,6 +228,7 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
 
     private fun addIsland() {
         val p = measure()
+        basePlacement = p
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -220,7 +241,7 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = p.xPx
-            y = p.yPx
+            y = offsetY(p)
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             title = "DynamicIsland"
         }

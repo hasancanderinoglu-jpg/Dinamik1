@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -67,9 +68,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -103,6 +106,16 @@ private fun sizeOf(mode: Mode, expanded: Boolean, showIdle: Boolean): DpSize {
 
 @Composable
 fun IslandRoot() {
+    // Boyut ayarı: tüm dp ve sp değerlerini çarpanla ölçekler, pencere de buna göre büyür.
+    val scale by IslandPrefs.sizeScale.collectAsState()
+    val base = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(base.density * scale, base.fontScale)) {
+        IslandContent()
+    }
+}
+
+@Composable
+private fun IslandContent() {
     val hidden by IslandBus.hidden.collectAsState()
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     if (hidden || landscape) return

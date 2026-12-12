@@ -5,6 +5,7 @@ import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.Uri
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.compose.foundation.Image
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FlashlightOn
@@ -95,6 +97,14 @@ fun QuickPanel(onClose: () -> Unit) {
         onDispose { camera.unregisterTorchCallback(callback) }
     }
 
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = Color.White,
+        activeTrackColor = Color.White,
+        inactiveTrackColor = Color(0x33FFFFFF),
+    )
+    val canWrite = remember { Settings.System.canWrite(ctx) }
+    var brightness by remember { mutableFloatStateOf(readBrightness(ctx)) }
+
     var ringerNormal by remember { mutableStateOf(audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) }
     val maxVolume = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
     var volume by remember {
@@ -149,8 +159,9 @@ fun QuickPanel(onClose: () -> Unit) {
             }
         }
 
+        // Ses ve parlaklık yan yana, küçük kaydırıcılar.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.VolumeUp, null, tint = PanelGray, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.VolumeUp, null, tint = PanelGray, modifier = Modifier.size(18.dp))
             Slider(
                 value = volume,
                 onValueChange = {
@@ -159,16 +170,57 @@ fun QuickPanel(onClose: () -> Unit) {
                 },
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 8.dp),
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color(0x33FFFFFF),
-                ),
+                    .padding(horizontal = 4.dp),
+                colors = sliderColors,
             )
+            Icon(Icons.Rounded.BrightnessMedium, null, tint = PanelGray, modifier = Modifier.size(18.dp))
+            if (canWrite) {
+                Slider(
+                    value = brightness,
+                    onValueChange = {
+                        brightness = it
+                        writeBrightness(ctx, it)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
+                    colors = sliderColors,
+                )
+            } else {
+                Text(
+                    "İzin ver",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            ctx.open(
+                                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+                            )
+                            onClose()
+                        }
+                        .padding(8.dp),
+                )
+            }
         }
 
         MiniMusicCard()
+    }
+}
+
+private fun readBrightness(ctx: Context): Float =
+    (Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f).coerceIn(0f, 1f)
+
+/** Kaydırıcı oynayınca otomatik parlaklığı kapatıp elle parlaklık ayarlar. */
+private fun writeBrightness(ctx: Context, value: Float) {
+    try {
+        val cr = ctx.contentResolver
+        Settings.System.putInt(
+            cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+        )
+        Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, (value * 255).roundToInt().coerceIn(1, 255))
+    } catch (_: Exception) {
     }
 }
 
