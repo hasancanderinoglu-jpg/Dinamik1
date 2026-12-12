@@ -86,7 +86,7 @@ private enum class Mode { Idle, Music, Call, Notice, Timer, Charging }
 private fun sizeOf(mode: Mode, expanded: Boolean): DpSize {
     val compact = DpSize(170.dp, 34.dp)
     return when (mode) {
-        Mode.Idle -> if (expanded) DpSize(360.dp, 340.dp) else DpSize(92.dp, 30.dp)
+        Mode.Idle -> if (expanded) DpSize(360.dp, 220.dp) else DpSize(92.dp, 30.dp)
         Mode.Charging -> compact
         Mode.Notice -> DpSize(360.dp, 92.dp)
         Mode.Music -> if (expanded) DpSize(360.dp, 168.dp) else compact

@@ -56,9 +56,6 @@ object IslandBus {
     val call = MutableStateFlow<IslandEvent.Call?>(null)
     val timer = MutableStateFlow<IslandEvent.Timer?>(null)
 
-    /** Son bildirimler (panelde listelenir). */
-    val recent = MutableStateFlow<List<IslandEvent.Notice>>(emptyList())
-
     /** Kısa süreli gösterilenler: bildirim önizlemesi ve şarj animasyonu. */
     val transient = MutableStateFlow<IslandEvent?>(null)
 
@@ -87,14 +84,6 @@ object IslandBus {
             delay(millis)
             transient.value = null
         }
-    }
-
-    fun addRecent(n: IslandEvent.Notice) {
-        recent.value = (listOf(n) + recent.value.filterNot { it.key == n.key }).take(5)
-    }
-
-    fun removeRecent(key: String) {
-        recent.value = recent.value.filterNot { it.key == key }
     }
 
     fun dismissTransient() {

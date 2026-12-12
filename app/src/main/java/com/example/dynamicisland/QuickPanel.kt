@@ -28,7 +28,10 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FlashlightOn
-import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Wifi
@@ -78,7 +81,6 @@ fun IdleClock(wall: Long) {
 @Composable
 fun QuickPanel(onClose: () -> Unit) {
     val ctx = LocalContext.current
-    val recent by IslandBus.recent.collectAsState()
     val audio = remember { ctx.getSystemService(AudioManager::class.java) }
     val camera = remember { ctx.getSystemService(CameraManager::class.java) }
 
@@ -166,16 +168,7 @@ fun QuickPanel(onClose: () -> Unit) {
             )
         }
 
-        Text("Son bildirimler", color = PanelGray, fontSize = 12.sp)
-        if (recent.isEmpty()) {
-            Text("Henüz bildirim yok", color = Color(0xFF636366), fontSize = 13.sp)
-        }
-        recent.take(3).forEach { n ->
-            NoticeRow(n) {
-                n.open?.sendSafe()
-                onClose()
-            }
-        }
+        MiniMusicCard()
     }
 }
 
@@ -194,34 +187,63 @@ private fun Tile(icon: ImageVector, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun NoticeRow(n: IslandEvent.Notice, onClick: () -> Unit) {
+private fun MiniMusicCard() {
+    val music by IslandBus.music.collectAsState()
+    val m = music
     Row(
         Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
+            .height(64.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF1C1C1E))
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val iconMod = Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(8.dp))
-        if (n.icon != null) {
-            Image(n.icon.asImageBitmap(), null, iconMod, contentScale = ContentScale.Crop)
+        val artMod = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+        val art = m?.art
+        if (art != null) {
+            Image(art.asImageBitmap(), null, artMod, contentScale = ContentScale.Crop)
         } else {
-            Box(iconMod.background(Color(0xFF3A3A3C)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Notifications, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Box(artMod.background(Color(0xFF3A3A3C)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(24.dp))
             }
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                n.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                m?.title ?: "Çalan müzik yok",
+                color = if (m != null) Color.White else PanelGray,
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            if (n.text.isNotBlank()) {
-                Text(n.text, color = PanelGray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (m != null && m.artist.isNotBlank()) {
+                Text(m.artist, color = PanelGray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+        if (m != null) {
+            Icon(
+                if (m.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null,
+                tint = Color.White,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        val tc = IslandBus.controller?.transportControls
+                        if (m.playing) tc?.pause() else tc?.play()
+                    }
+                    .padding(8.dp),
+            )
+            Icon(
+                Icons.Rounded.SkipNext, null,
+                tint = Color.White,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable { IslandBus.controller?.transportControls?.skipToNext() }
+                    .padding(8.dp),
+            )
         }
     }
 }

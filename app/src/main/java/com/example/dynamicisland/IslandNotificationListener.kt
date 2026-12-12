@@ -117,7 +117,6 @@ class IslandNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         lastShown.remove(sbn.key)
-        IslandBus.removeRecent(sbn.key)
         if (IslandBus.call.value?.key == sbn.key) IslandBus.call.value = null
         if (IslandBus.timer.value?.key == sbn.key) IslandBus.timer.value = null
         val t = IslandBus.transient.value
@@ -136,7 +135,8 @@ class IslandNotificationListener : NotificationListenerService() {
                     .orEmpty().ifBlank { "Zamanlayıcı" }
                 IslandBus.timer.value = IslandEvent.Timer(sbn.key, label, n.`when`)
             }
-            else -> publishNotice(sbn, announce)
+            !announce -> Unit
+            else -> publishNotice(sbn)
         }
     }
 
@@ -167,7 +167,7 @@ class IslandNotificationListener : NotificationListenerService() {
         )
     }
 
-    private fun publishNotice(sbn: StatusBarNotification, announce: Boolean) {
+    private fun publishNotice(sbn: StatusBarNotification) {
         val n = sbn.notification
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
@@ -193,8 +193,7 @@ class IslandNotificationListener : NotificationListenerService() {
             icon = icon,
             open = n.contentIntent,
         )
-        IslandBus.addRecent(notice)
-        if (announce) IslandBus.flash(notice)
+        IslandBus.flash(notice)
     }
 
     private fun appInfo(pkg: String): Pair<String, Bitmap?> = try {
