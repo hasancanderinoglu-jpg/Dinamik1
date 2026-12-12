@@ -62,6 +62,9 @@ object IslandBus {
     /** Tam ekran video uygulamalarında true olur (erişilebilirlik servisi ayarlar). */
     val hidden = MutableStateFlow(false)
 
+    /** Ada servisi çalışıyor mu (ayar ekranında gösterilir). */
+    val serviceRunning = MutableStateFlow(false)
+
     @Volatile
     var controller: MediaController? = null
 

@@ -13,7 +13,7 @@ android {
         minSdk = 30
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0"
+        versionName = System.getenv("GITHUB_SHA")?.take(7) ?: "yerel"
     }
 
     buildTypes {

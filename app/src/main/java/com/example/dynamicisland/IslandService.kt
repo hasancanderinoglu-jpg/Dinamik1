@@ -66,6 +66,7 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
         }
         windowManager = getSystemService(WindowManager::class.java)
         addIsland()
+        IslandBus.serviceRunning.value = true
 
         ContextCompat.registerReceiver(
             this,
@@ -84,6 +85,7 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
     override fun onDestroy() {
         islandView?.let { runCatching { windowManager?.removeView(it) } }
         islandView = null
+        IslandBus.serviceRunning.value = false
         if (receiverRegistered) unregisterReceiver(powerReceiver)
         viewModelStore.clear()
         super.onDestroy()
