@@ -117,6 +117,7 @@ class IslandNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         lastShown.remove(sbn.key)
+        IslandBus.removeRecent(sbn.key)
         if (IslandBus.call.value?.key == sbn.key) IslandBus.call.value = null
         if (IslandBus.timer.value?.key == sbn.key) IslandBus.timer.value = null
         val t = IslandBus.transient.value
@@ -135,8 +136,7 @@ class IslandNotificationListener : NotificationListenerService() {
                     .orEmpty().ifBlank { "Zamanlayıcı" }
                 IslandBus.timer.value = IslandEvent.Timer(sbn.key, label, n.`when`)
             }
-            !announce -> Unit
-            else -> publishNotice(sbn)
+            else -> publishNotice(sbn, announce)
         }
     }
 
@@ -167,7 +167,7 @@ class IslandNotificationListener : NotificationListenerService() {
         )
     }
 
-    private fun publishNotice(sbn: StatusBarNotification) {
+    private fun publishNotice(sbn: StatusBarNotification, announce: Boolean) {
         val n = sbn.notification
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
@@ -185,16 +185,16 @@ class IslandNotificationListener : NotificationListenerService() {
         lastShown[sbn.key] = hash
 
         val (appName, icon) = appInfo(sbn.packageName)
-        IslandBus.flash(
-            IslandEvent.Notice(
-                key = sbn.key,
-                app = appName,
-                title = title.ifBlank { appName },
-                text = text,
-                icon = icon,
-                open = n.contentIntent,
-            )
+        val notice = IslandEvent.Notice(
+            key = sbn.key,
+            app = appName,
+            title = title.ifBlank { appName },
+            text = text,
+            icon = icon,
+            open = n.contentIntent,
         )
+        IslandBus.addRecent(notice)
+        if (announce) IslandBus.flash(notice)
     }
 
     private fun appInfo(pkg: String): Pair<String, Bitmap?> = try {

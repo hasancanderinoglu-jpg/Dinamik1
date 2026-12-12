@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -82,12 +83,10 @@ private val Gray = Color(0xFF8E8E93)
 
 private enum class Mode { Idle, Music, Call, Notice, Timer, Charging }
 
-private val WING = 56.dp
-
-private fun sizeOf(mode: Mode, expanded: Boolean, cw: Dp, ch: Dp): DpSize {
-    val compact = DpSize(cw + WING * 2, maxOf(ch, 36.dp))
+private fun sizeOf(mode: Mode, expanded: Boolean): DpSize {
+    val compact = DpSize(170.dp, 34.dp)
     return when (mode) {
-        Mode.Idle -> DpSize(cw, ch)
+        Mode.Idle -> if (expanded) DpSize(360.dp, 340.dp) else DpSize(92.dp, 30.dp)
         Mode.Charging -> compact
         Mode.Notice -> DpSize(360.dp, 92.dp)
         Mode.Music -> if (expanded) DpSize(360.dp, 168.dp) else compact
@@ -97,7 +96,7 @@ private fun sizeOf(mode: Mode, expanded: Boolean, cw: Dp, ch: Dp): DpSize {
 }
 
 @Composable
-fun IslandRoot(collapsedWidth: Dp, collapsedHeight: Dp) {
+fun IslandRoot() {
     val hidden by IslandBus.hidden.collectAsState()
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     if (hidden || landscape) return
@@ -135,34 +134,46 @@ fun IslandRoot(collapsedWidth: Dp, collapsedHeight: Dp) {
     var elapsed by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val active = mode != Mode.Idle
     LaunchedEffect(active) {
-        if (active) {
-            while (true) {
-                wall = System.currentTimeMillis()
-                elapsed = SystemClock.elapsedRealtime()
-                delay(500)
-            }
+        while (true) {
+            wall = System.currentTimeMillis()
+            elapsed = SystemClock.elapsedRealtime()
+            delay(if (active) 500 else 10_000)
         }
     }
 
     var userExpanded by remember { mutableStateOf(false) }
+    var lastTouch by remember { mutableLongStateOf(0L) }
     LaunchedEffect(mode) { userExpanded = false }
+    // Açık panel 12 saniye dokunulmazsa kendiliğinden kapanır.
+    LaunchedEffect(userExpanded, lastTouch) {
+        if (userExpanded) {
+            delay(12_000)
+            userExpanded = false
+        }
+    }
     val autoExpanded = mode == Mode.Notice || (mode == Mode.Call && c?.incoming == true)
-    val expandable = mode == Mode.Music || mode == Mode.Timer || mode == Mode.Call
+    val expandable = mode == Mode.Idle || mode == Mode.Music || mode == Mode.Timer || mode == Mode.Call
     val expanded = autoExpanded || (userExpanded && expandable)
 
-    val target = sizeOf(mode, expanded, collapsedWidth, collapsedHeight)
+    val target = sizeOf(mode, expanded)
     val spec = spring<Dp>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
     val width by animateDpAsState(target.width, spec, label = "w")
     val height by animateDpAsState(target.height, spec, label = "h")
-    val alpha by animateFloatAsState(if (mode == Mode.Idle) 0f else 1f, label = "a")
     val radius = minOf(height / 2, 32.dp)
 
     Box(
         modifier = Modifier
             .size(width, height)
-            .alpha(alpha)
             .clip(RoundedCornerShape(radius))
             .background(Color.Black)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        lastTouch = SystemClock.elapsedRealtime()
+                    }
+                }
+            }
             .pointerInput(mode, autoExpanded) {
                 detectTapGestures {
                     when (mode) {
@@ -170,7 +181,7 @@ fun IslandRoot(collapsedWidth: Dp, collapsedHeight: Dp) {
                             (IslandBus.transient.value as? IslandEvent.Notice)?.open?.sendSafe()
                             IslandBus.dismissTransient()
                         }
-                        Mode.Music, Mode.Timer, Mode.Call ->
+                        Mode.Idle, Mode.Music, Mode.Timer, Mode.Call ->
                             if (!autoExpanded) userExpanded = !userExpanded
                         else -> Unit
                     }
@@ -187,7 +198,7 @@ fun IslandRoot(collapsedWidth: Dp, collapsedHeight: Dp) {
             },
     ) {
         Crossfade(targetState = mode to expanded, animationSpec = tween(160), label = "island") { (md, ex) ->
-            val s = sizeOf(md, ex, collapsedWidth, collapsedHeight)
+            val s = sizeOf(md, ex)
             Box(
                 Modifier
                     .fillMaxSize()
@@ -195,7 +206,7 @@ fun IslandRoot(collapsedWidth: Dp, collapsedHeight: Dp) {
                     .size(s.width, s.height)
             ) {
                 when (md) {
-                    Mode.Idle -> Unit
+                    Mode.Idle -> if (ex) QuickPanel(onClose = { userExpanded = false }) else IdleClock(wall)
                     Mode.Music -> m?.let { if (ex) MusicExpanded(it, elapsed) else MusicCompact(it) }
                     Mode.Call -> c?.let { if (ex) CallExpanded(it, wall) else CallCompact(it, wall) }
                     Mode.Notice -> (transient as? IslandEvent.Notice)?.let { NoticeExpanded(it) }

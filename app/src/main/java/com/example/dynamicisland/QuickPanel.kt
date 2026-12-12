@@ -1,0 +1,234 @@
+package com.example.dynamicisland
+
+import android.content.Context
+import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.provider.MediaStore
+import android.provider.Settings
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private val PanelGray = Color(0xFF8E8E93)
+
+/** Ada boştayken görünen küçük saat. */
+@Composable
+fun IdleClock(wall: Long) {
+    val text = remember(wall / 60_000L) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(wall))
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Boşta adaya dokununca açılan panel. */
+@Composable
+fun QuickPanel(onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val recent by IslandBus.recent.collectAsState()
+    val audio = remember { ctx.getSystemService(AudioManager::class.java) }
+    val camera = remember { ctx.getSystemService(CameraManager::class.java) }
+
+    var torchOn by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        val callback = object : CameraManager.TorchCallback() {
+            override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                torchOn = enabled
+            }
+        }
+        camera.registerTorchCallback(callback, null)
+        onDispose { camera.unregisterTorchCallback(callback) }
+    }
+
+    var ringerNormal by remember { mutableStateOf(audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) }
+    val maxVolume = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    var volume by remember {
+        mutableFloatStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume)
+    }
+
+    fun toggleTorch() {
+        val id = camera.cameraIdList.firstOrNull {
+            camera.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        } ?: return
+        try {
+            camera.setTorchMode(id, !torchOn)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun toggleRinger() {
+        try {
+            audio.ringerMode =
+                if (ringerNormal) AudioManager.RINGER_MODE_VIBRATE else AudioManager.RINGER_MODE_NORMAL
+            ringerNormal = !ringerNormal
+        } catch (_: SecurityException) {
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Tile(Icons.Rounded.FlashlightOn, torchOn) { toggleTorch() }
+            Tile(if (ringerNormal) Icons.Rounded.VolumeUp else Icons.Rounded.Vibration, !ringerNormal) {
+                toggleRinger()
+            }
+            Tile(Icons.Rounded.Wifi, false) {
+                ctx.open(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+                onClose()
+            }
+            Tile(Icons.Rounded.Bluetooth, false) {
+                ctx.open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                onClose()
+            }
+            Tile(Icons.Rounded.CameraAlt, false) {
+                ctx.open(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+                onClose()
+            }
+            Tile(Icons.Rounded.EditNote, false) {
+                ctx.open(Intent(ctx, NoteActivity::class.java))
+                onClose()
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.VolumeUp, null, tint = PanelGray, modifier = Modifier.size(20.dp))
+            Slider(
+                value = volume,
+                onValueChange = {
+                    volume = it
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, (it * maxVolume).roundToInt(), 0)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 8.dp),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color.White,
+                    inactiveTrackColor = Color(0x33FFFFFF),
+                ),
+            )
+        }
+
+        Text("Son bildirimler", color = PanelGray, fontSize = 12.sp)
+        if (recent.isEmpty()) {
+            Text("Henüz bildirim yok", color = Color(0xFF636366), fontSize = 13.sp)
+        }
+        recent.take(3).forEach { n ->
+            NoticeRow(n) {
+                n.open?.sendSafe()
+                onClose()
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tile(icon: ImageVector, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(if (on) Color.White else Color(0xFF2C2C2E))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, tint = if (on) Color.Black else Color.White, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun NoticeRow(n: IslandEvent.Notice, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val iconMod = Modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(8.dp))
+        if (n.icon != null) {
+            Image(n.icon.asImageBitmap(), null, iconMod, contentScale = ContentScale.Crop)
+        } else {
+            Box(iconMod.background(Color(0xFF3A3A3C)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Notifications, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                n.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (n.text.isNotBlank()) {
+                Text(n.text, color = PanelGray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+private fun Context.open(intent: Intent) {
+    try {
+        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {
+    }
+}

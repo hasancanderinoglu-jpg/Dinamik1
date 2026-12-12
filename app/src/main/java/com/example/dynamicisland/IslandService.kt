@@ -91,7 +91,7 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
 
     // ---------------------------------------------------------------- kaplama penceresi
 
-    private data class Placement(val widthDp: Float, val heightDp: Float, val xPx: Int, val yPx: Int)
+    private data class Placement(val xPx: Int, val yPx: Int)
 
     /** Kamera deliğinin ölçüsünü ve konumunu bulur; delik yoksa varsayılan bir ada boyutu kullanır. */
     private fun measure(): Placement {
@@ -99,17 +99,14 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
         val dp = dm.density
         val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
         val r = display?.cutout?.boundingRectTop?.takeIf { !it.isEmpty }
+        // Ada kamera deliğinin altında durur.
         return if (r != null) {
-            val h = maxOf(r.height() + 8 * dp, 32 * dp)
-            val w = maxOf(r.width() + 12 * dp, 40 * dp)
             Placement(
-                widthDp = w / dp,
-                heightDp = h / dp,
                 xPx = (r.centerX() - dm.widthPixels / 2f).toInt(),
-                yPx = maxOf(r.centerY() - h / 2f, 2 * dp).toInt(),
+                yPx = (r.bottom + 6 * dp).toInt(),
             )
         } else {
-            Placement(126f, 32f, 0, (10 * dp).toInt())
+            Placement(0, (44 * dp).toInt())
         }
     }
 
@@ -136,7 +133,7 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
             setViewTreeLifecycleOwner(this@IslandService)
             setViewTreeSavedStateRegistryOwner(this@IslandService)
             setViewTreeViewModelStoreOwner(this@IslandService)
-            setContent { IslandRoot(collapsedWidth = p.widthDp.dp, collapsedHeight = p.heightDp.dp) }
+            setContent { IslandRoot() }
         }
         windowManager?.addView(view, params)
         islandView = view
