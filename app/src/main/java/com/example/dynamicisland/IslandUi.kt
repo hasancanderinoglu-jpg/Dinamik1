@@ -93,7 +93,7 @@ private fun sizeOf(mode: Mode, expanded: Boolean, showIdle: Boolean): DpSize {
             showIdle -> DpSize(92.dp, 30.dp)
             else -> DpSize(0.dp, 0.dp)
         }
-        Mode.Charging -> compact
+        Mode.Charging -> if (expanded) DpSize(360.dp, 220.dp) else compact
         Mode.Notice -> DpSize(360.dp, 92.dp)
         Mode.Music -> if (expanded) DpSize(360.dp, 168.dp) else compact
         Mode.Timer -> if (expanded) DpSize(340.dp, 104.dp) else compact
@@ -112,6 +112,7 @@ fun IslandRoot() {
     val timer by IslandBus.timer.collectAsState()
     val transient by IslandBus.transient.collectAsState()
     val showIdle by IslandPrefs.showClock.collectAsState()
+    val charging by IslandBus.charging.collectAsState()
     val hapticsOn by IslandPrefs.haptics.collectAsState()
     val haptic = LocalHapticFeedback.current
 
@@ -132,7 +133,7 @@ fun IslandRoot() {
     val mode = when {
         c != null -> Mode.Call
         transient is IslandEvent.Notice -> Mode.Notice
-        transient is IslandEvent.Charging -> Mode.Charging
+        charging != null -> Mode.Charging
         timer != null -> Mode.Timer
         musicVisible -> Mode.Music
         else -> Mode.Idle
@@ -164,7 +165,8 @@ fun IslandRoot() {
         }
     }
     val autoExpanded = mode == Mode.Notice || (mode == Mode.Call && c?.incoming == true)
-    val expandable = mode == Mode.Idle || mode == Mode.Music || mode == Mode.Timer || mode == Mode.Call
+    val expandable = mode == Mode.Idle || mode == Mode.Music || mode == Mode.Timer || mode == Mode.Call ||
+        mode == Mode.Charging
     val expanded = autoExpanded || (userExpanded && expandable)
 
     val target = sizeOf(mode, expanded, showIdle)
@@ -193,7 +195,7 @@ fun IslandRoot() {
                             (IslandBus.transient.value as? IslandEvent.Notice)?.open?.sendSafe()
                             IslandBus.dismissTransient()
                         }
-                        Mode.Idle, Mode.Music, Mode.Timer, Mode.Call ->
+                        Mode.Idle, Mode.Music, Mode.Timer, Mode.Call, Mode.Charging ->
                             if (!autoExpanded) {
                                 userExpanded = !userExpanded
                                 if (hapticsOn) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -226,7 +228,9 @@ fun IslandRoot() {
                     Mode.Call -> c?.let { if (ex) CallExpanded(it, wall) else CallCompact(it, wall) }
                     Mode.Notice -> (transient as? IslandEvent.Notice)?.let { NoticeExpanded(it) }
                     Mode.Timer -> timer?.let { if (ex) TimerExpanded(it, wall) else TimerCompact(it, wall) }
-                    Mode.Charging -> (transient as? IslandEvent.Charging)?.let { ChargingCompact(it) }
+                    Mode.Charging -> charging?.let {
+                        if (ex) QuickPanel(onClose = { userExpanded = false }) else ChargingCompact(it)
+                    }
                 }
             }
         }
@@ -532,7 +536,27 @@ private fun TimerExpanded(t: IslandEvent.Timer, wall: Long) {
 // ------------------------------------------------------------------ şarj
 
 @Composable
-private fun ChargingCompact(ch: IslandEvent.Charging) = CompactRow(
-    left = { Icon(Icons.Rounded.BatteryChargingFull, null, tint = Green, modifier = Modifier.size(22.dp)) },
-    right = { Text("${ch.level}%", color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
-)
+private fun ChargingCompact(ch: IslandEvent.Charging) {
+    val pulse = rememberInfiniteTransition(label = "bolt")
+    val alphaPulse by pulse.animateFloat(
+        initialValue = 0.5f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
+        label = "boltAlpha",
+    )
+    val label = when {
+        ch.full -> "100% ✓"
+        ch.exact -> String.format(Locale.getDefault(), "%.1f%%", ch.percent)
+        else -> "${ch.percent.toInt()}%"
+    }
+    CompactRow(
+        left = {
+            Icon(
+                Icons.Rounded.BatteryChargingFull, null,
+                tint = Green.copy(alpha = if (ch.full) 1f else alphaPulse),
+                modifier = Modifier.size(22.dp),
+            )
+        },
+        right = { Text(label, color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+    )
+}

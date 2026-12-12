@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.os.BatteryManager
+import android.os.SystemClock
 import android.os.Build
 import android.provider.Settings
 import android.view.Display
@@ -28,6 +29,13 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Ekranın üstüne, kamera deliğinin etrafına Compose ile çizilen kaplama penceresini yönetir.
@@ -43,12 +51,86 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
     private var islandView: ComposeView? = null
     private var receiverRegistered = false
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var chargeJob: Job? = null
+
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (!IslandPrefs.showCharging.value) return
-            val level = getSystemService(BatteryManager::class.java)
-                .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            IslandBus.flash(IslandEvent.Charging(level), 3500)
+            when (intent.action) {
+                Intent.ACTION_POWER_CONNECTED -> startChargeWatch()
+                Intent.ACTION_POWER_DISCONNECTED -> stopChargeWatch()
+            }
+        }
+    }
+
+    private fun startChargeWatch() {
+        chargeJob?.cancel()
+        chargeJob = scope.launch { watchCharging() }
+    }
+
+    private fun stopChargeWatch() {
+        chargeJob?.cancel()
+        chargeJob = null
+        IslandBus.charging.value = null
+    }
+
+    /**
+     * Android pili yalnızca tam sayı olarak bildirir. Küsuratı şarj sayacından (µAh) hesaplarız:
+     * yüzde değiştiği anda sayaç o yüzdeye karşılık gelir, böylece toplam kapasite öğrenilir ve
+     * iki yüzde arası sayaca göre ilerletilir. Sayaç yoksa önceki yüzdelerin süresine göre tahmin edilir.
+     * Hiçbiri mümkün değilse tam sayı gösterilir.
+     */
+    private suspend fun watchCharging() {
+        val bm = getSystemService(BatteryManager::class.java)
+        var lastLevel = -1
+        var lastChange = 0L
+        var msPerPercent = 0.0
+        var capacity = 0.0
+        var fullSince = 0L
+        while (true) {
+            val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            if (level <= 0) {
+                delay(2000)
+                continue
+            }
+            val counter = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+            val now = SystemClock.elapsedRealtime()
+            val counterOk = counter > 0 && counter != Long.MIN_VALUE
+
+            if (level != lastLevel) {
+                if (lastLevel >= 0 && level == lastLevel + 1 && lastChange > 0) {
+                    msPerPercent = (now - lastChange).toDouble()
+                }
+                if (lastLevel >= 0 && counterOk) {
+                    capacity = counter * 100.0 / level
+                }
+                lastLevel = level
+                lastChange = now
+            }
+
+            var percent = level.toFloat()
+            var exact = false
+            if (counterOk && capacity > 0) {
+                percent = (counter * 100.0 / capacity).toFloat().coerceIn(level.toFloat(), level + 0.99f)
+                exact = true
+            } else if (msPerPercent > 0) {
+                percent = (level + (now - lastChange) / msPerPercent).toFloat()
+                    .coerceIn(level.toFloat(), level + 0.99f)
+                exact = true
+            }
+
+            val enabled = IslandPrefs.showCharging.value
+            var hiddenAfterFull = false
+            if (level >= 100) {
+                if (fullSince == 0L) fullSince = now
+                hiddenAfterFull = now - fullSince >= 6000
+                IslandBus.charging.value =
+                    if (enabled && !hiddenAfterFull) IslandEvent.Charging(100f, exact = false, full = true) else null
+            } else {
+                fullSince = 0L
+                IslandBus.charging.value = if (enabled) IslandEvent.Charging(percent, exact, full = false) else null
+            }
+            delay(if (hiddenAfterFull) 5000 else 1000)
         }
     }
 
@@ -73,10 +155,17 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
         ContextCompat.registerReceiver(
             this,
             powerReceiver,
-            IntentFilter(Intent.ACTION_POWER_CONNECTED),
+            IntentFilter().apply {
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+            },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         receiverRegistered = true
+
+        // Servis şarjdayken başladıysa izlemeye hemen başla.
+        val sticky = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        if ((sticky?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0) startChargeWatch()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -88,6 +177,9 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
         islandView?.let { runCatching { windowManager?.removeView(it) } }
         islandView = null
         IslandBus.serviceRunning.value = false
+        chargeJob?.cancel()
+        IslandBus.charging.value = null
+        scope.cancel()
         if (receiverRegistered) unregisterReceiver(powerReceiver)
         viewModelStore.clear()
         super.onDestroy()

@@ -241,7 +241,7 @@ private fun SetupScreen() {
             TextButton(onClick = {
                 IslandBus.flash(IslandEvent.Notice("test", "Dynamic Island", "Merhaba!", "Ada çalışıyor ✓", null, null))
             }) { Text("Örnek bildirim", color = Color.White) }
-            TextButton(onClick = { IslandBus.flash(IslandEvent.Charging(85), 3500) }) {
+            TextButton(onClick = { IslandBus.flashCharging() }) {
                 Text("Şarj animasyonu", color = Color.White)
             }
         }

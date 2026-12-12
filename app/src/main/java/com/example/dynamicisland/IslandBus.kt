@@ -47,7 +47,8 @@ sealed interface IslandEvent {
 
     data class Timer(val key: String, val label: String, val endsAt: Long) : IslandEvent
 
-    data class Charging(val level: Int) : IslandEvent
+    /** percent: küsuratlı yüzde, exact: küsurat hesaplanabildi mi, full: pil doldu. */
+    data class Charging(val percent: Float, val exact: Boolean, val full: Boolean) : IslandEvent
 }
 
 /** Servisler ile arayüz arasındaki ortak durum. */
@@ -55,6 +56,9 @@ object IslandBus {
     val music = MutableStateFlow<IslandEvent.Music?>(null)
     val call = MutableStateFlow<IslandEvent.Call?>(null)
     val timer = MutableStateFlow<IslandEvent.Timer?>(null)
+
+    /** Şarj olurken sürekli güncellenen gösterge (null = şarjda değil veya gizli). */
+    val charging = MutableStateFlow<IslandEvent.Charging?>(null)
 
     /** Kısa süreli gösterilenler: bildirim önizlemesi ve şarj animasyonu. */
     val transient = MutableStateFlow<IslandEvent?>(null)
@@ -86,6 +90,18 @@ object IslandBus {
         job = scope.launch {
             delay(millis)
             transient.value = null
+        }
+    }
+
+    private var demoJob: Job? = null
+
+    /** Ayar ekranındaki "Şarj animasyonu" deneme düğmesi için. */
+    fun flashCharging(percent: Float = 84.7f) {
+        demoJob?.cancel()
+        charging.value = IslandEvent.Charging(percent, exact = true, full = false)
+        demoJob = scope.launch {
+            delay(4000)
+            charging.value = null
         }
     }
 
