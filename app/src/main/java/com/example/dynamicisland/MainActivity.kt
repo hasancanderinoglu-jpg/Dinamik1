@@ -45,6 +45,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -83,6 +85,7 @@ private val GrayC = Color(0xFF8E8E93)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        IslandPrefs.init(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Color.Black, surface = Color.Black)) {
                 Surface(Modifier.fillMaxSize(), color = Color.Black) { SetupScreen() }
@@ -116,6 +119,11 @@ private fun SetupScreen() {
         ) ?: "").contains("IslandAccessibilityService")
     }
     val running by IslandBus.serviceRunning.collectAsState()
+    val showClock by IslandPrefs.showClock.collectAsState()
+    val showPreview by IslandPrefs.showPreview.collectAsState()
+    val showCharging by IslandPrefs.showCharging.collectAsState()
+    val haptics by IslandPrefs.haptics.collectAsState()
+    val autoStart by IslandPrefs.autoStart.collectAsState()
     val version = remember {
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
     }
@@ -192,6 +200,13 @@ private fun SetupScreen() {
             ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
+        Text("AYARLAR", color = GrayC, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        SettingRow("Boşta küçük saati göster", showClock) { IslandPrefs.setClock(it) }
+        SettingRow("Bildirim önizlemesi", showPreview) { IslandPrefs.setPreview(it) }
+        SettingRow("Şarj animasyonu", showCharging) { IslandPrefs.setCharging(it) }
+        SettingRow("Titreşim geri bildirimi", haptics) { IslandPrefs.setHaptics(it) }
+        SettingRow("Telefon açılınca otomatik başlat", autoStart) { IslandPrefs.setAutoStart(it) }
+
         Spacer(Modifier.height(4.dp))
         Button(
             modifier = Modifier
@@ -221,6 +236,14 @@ private fun SetupScreen() {
                 "Başlatmak için önce \"Diğer uygulamaların üzerinde göster\" iznini ver.",
                 color = GrayC, fontSize = 12.sp,
             )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            TextButton(onClick = {
+                IslandBus.flash(IslandEvent.Notice("test", "Dynamic Island", "Merhaba!", "Ada çalışıyor ✓", null, null))
+            }) { Text("Örnek bildirim", color = Color.White) }
+            TextButton(onClick = { IslandBus.flash(IslandEvent.Charging(85), 3500) }) {
+                Text("Şarj animasyonu", color = Color.White)
+            }
         }
         TextButton(
             modifier = Modifier.fillMaxWidth(),
@@ -334,5 +357,28 @@ private fun PermissionCard(
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
             ) { Text("Aç", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
         }
+    }
+}
+
+@Composable
+private fun SettingRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CardBg)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, Modifier.weight(1f), color = Color.White, fontSize = 14.sp)
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = GreenC,
+                uncheckedTrackColor = Color(0xFF3A3A3C),
+                uncheckedBorderColor = Color.Transparent,
+            ),
+        )
     }
 }

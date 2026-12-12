@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Beyaz ada hapı -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,46h40a8,8 0 0,1 8,8a8,8 0 0,1 -8,8h-40a8,8 0 0,1 -8,-8a8,8 0 0,1 8,-8z" />
+    <!-- Kamera noktası -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M68,54a4,4 0 1,0 8,0a4,4 0 1,0 -8,0z" />
+</vector>

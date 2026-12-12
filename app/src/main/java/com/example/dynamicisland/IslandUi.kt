@@ -65,7 +65,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -83,10 +85,14 @@ private val Gray = Color(0xFF8E8E93)
 
 private enum class Mode { Idle, Music, Call, Notice, Timer, Charging }
 
-private fun sizeOf(mode: Mode, expanded: Boolean): DpSize {
+private fun sizeOf(mode: Mode, expanded: Boolean, showIdle: Boolean): DpSize {
     val compact = DpSize(170.dp, 34.dp)
     return when (mode) {
-        Mode.Idle -> if (expanded) DpSize(360.dp, 220.dp) else DpSize(92.dp, 30.dp)
+        Mode.Idle -> when {
+            expanded -> DpSize(360.dp, 220.dp)
+            showIdle -> DpSize(92.dp, 30.dp)
+            else -> DpSize(0.dp, 0.dp)
+        }
         Mode.Charging -> compact
         Mode.Notice -> DpSize(360.dp, 92.dp)
         Mode.Music -> if (expanded) DpSize(360.dp, 168.dp) else compact
@@ -105,6 +111,9 @@ fun IslandRoot() {
     val call by IslandBus.call.collectAsState()
     val timer by IslandBus.timer.collectAsState()
     val transient by IslandBus.transient.collectAsState()
+    val showIdle by IslandPrefs.showClock.collectAsState()
+    val hapticsOn by IslandPrefs.haptics.collectAsState()
+    val haptic = LocalHapticFeedback.current
 
     // Müzik duraklatılınca 8 saniye daha gösterilir ki tekrar başlatılabilsin.
     var recentlyPlaying by remember { mutableStateOf(false) }
@@ -143,7 +152,10 @@ fun IslandRoot() {
 
     var userExpanded by remember { mutableStateOf(false) }
     var lastTouch by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(mode) { userExpanded = false }
+    LaunchedEffect(mode) {
+        userExpanded = false
+        if (hapticsOn && mode != Mode.Idle) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
     // Açık panel 12 saniye dokunulmazsa kendiliğinden kapanır.
     LaunchedEffect(userExpanded, lastTouch) {
         if (userExpanded) {
@@ -155,7 +167,7 @@ fun IslandRoot() {
     val expandable = mode == Mode.Idle || mode == Mode.Music || mode == Mode.Timer || mode == Mode.Call
     val expanded = autoExpanded || (userExpanded && expandable)
 
-    val target = sizeOf(mode, expanded)
+    val target = sizeOf(mode, expanded, showIdle)
     val spec = spring<Dp>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
     val width by animateDpAsState(target.width, spec, label = "w")
     val height by animateDpAsState(target.height, spec, label = "h")
@@ -174,7 +186,7 @@ fun IslandRoot() {
                     }
                 }
             }
-            .pointerInput(mode, autoExpanded) {
+            .pointerInput(mode, autoExpanded, hapticsOn) {
                 detectTapGestures {
                     when (mode) {
                         Mode.Notice -> {
@@ -182,7 +194,10 @@ fun IslandRoot() {
                             IslandBus.dismissTransient()
                         }
                         Mode.Idle, Mode.Music, Mode.Timer, Mode.Call ->
-                            if (!autoExpanded) userExpanded = !userExpanded
+                            if (!autoExpanded) {
+                                userExpanded = !userExpanded
+                                if (hapticsOn) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
                         else -> Unit
                     }
                 }
@@ -198,7 +213,7 @@ fun IslandRoot() {
             },
     ) {
         Crossfade(targetState = mode to expanded, animationSpec = tween(160), label = "island") { (md, ex) ->
-            val s = sizeOf(md, ex)
+            val s = sizeOf(md, ex, showIdle)
             Box(
                 Modifier
                     .fillMaxSize()
@@ -311,18 +326,37 @@ private fun fmt(ms: Long): String {
     else String.format(Locale.ROOT, "%02d:%02d", m, sec)
 }
 
+/** Albüm kapağının baskın rengini canlı bir vurgu rengine çevirir. */
+private fun accentOf(bitmap: Bitmap?): Color {
+    if (bitmap == null) return Pink
+    return try {
+        val px = Bitmap.createScaledBitmap(bitmap, 1, 1, true).getPixel(0, 0)
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(px, hsv)
+        hsv[1] = maxOf(hsv[1], 0.55f)
+        hsv[2] = maxOf(hsv[2], 0.85f)
+        Color(android.graphics.Color.HSVToColor(hsv))
+    } catch (_: Exception) {
+        Pink
+    }
+}
+
 // ------------------------------------------------------------------ müzik
 
 @Composable
-private fun MusicCompact(m: IslandEvent.Music) = CompactRow(
-    left = { AlbumArt(m.art, 24.dp, 7.dp) },
-    right = { Equalizer(m.playing, Pink) },
-)
+private fun MusicCompact(m: IslandEvent.Music) {
+    val accent = remember(m.art) { accentOf(m.art) }
+    CompactRow(
+        left = { AlbumArt(m.art, 24.dp, 7.dp) },
+        right = { Equalizer(m.playing, accent) },
+    )
+}
 
 @Composable
 private fun MusicExpanded(m: IslandEvent.Music, elapsed: Long) {
     val pos = if (m.playing) m.position + ((elapsed - m.updateTime) * m.speed).toLong() else m.position
     val fraction = if (m.duration > 0) (pos.toFloat() / m.duration).coerceIn(0f, 1f) else 0f
+    val accent = remember(m.art) { accentOf(m.art) }
 
     Column(
         Modifier
@@ -342,22 +376,38 @@ private fun MusicExpanded(m: IslandEvent.Music, elapsed: Long) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Equalizer(m.playing, Pink)
+            Equalizer(m.playing, accent)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
+        // Çubuğa dokununca şarkı o noktaya sarar.
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(Color(0x33FFFFFF))
+                .height(16.dp)
+                .pointerInput(m.duration) {
+                    detectTapGestures { off ->
+                        if (m.duration > 0) {
+                            IslandBus.controller?.transportControls
+                                ?.seekTo((off.x / size.width * m.duration).toLong())
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
         ) {
             Box(
                 Modifier
-                    .fillMaxWidth(fraction)
-                    .fillMaxHeight()
-                    .background(Color.White)
-            )
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x33FFFFFF))
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction)
+                        .fillMaxHeight()
+                        .background(accent)
+                )
+            }
         }
         Spacer(Modifier.weight(1f))
         Row(

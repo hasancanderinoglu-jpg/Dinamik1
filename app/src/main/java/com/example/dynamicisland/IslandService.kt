@@ -45,6 +45,7 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (!IslandPrefs.showCharging.value) return
             val level = getSystemService(BatteryManager::class.java)
                 .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             IslandBus.flash(IslandEvent.Charging(level), 3500)
@@ -58,6 +59,7 @@ class IslandService : LifecycleService(), SavedStateRegistryOwner, ViewModelStor
     override fun onCreate() {
         savedStateController.performRestore(null)
         super.onCreate()
+        IslandPrefs.init(this)
         startAsForeground()
 
         if (!Settings.canDrawOverlays(this)) {

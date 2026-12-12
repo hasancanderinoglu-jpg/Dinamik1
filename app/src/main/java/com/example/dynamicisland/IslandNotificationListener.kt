@@ -32,6 +32,11 @@ class IslandNotificationListener : NotificationListenerService() {
 
     // ---------------------------------------------------------------- yaşam döngüsü
 
+    override fun onCreate() {
+        super.onCreate()
+        IslandPrefs.init(this)
+    }
+
     override fun onListenerConnected() {
         val msm = getSystemService(MediaSessionManager::class.java)
         val component = ComponentName(this, IslandNotificationListener::class.java)
@@ -168,6 +173,7 @@ class IslandNotificationListener : NotificationListenerService() {
     }
 
     private fun publishNotice(sbn: StatusBarNotification) {
+        if (!IslandPrefs.showPreview.value) return
         val n = sbn.notification
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
